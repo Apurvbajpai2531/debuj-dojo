@@ -18,7 +18,7 @@ spec:
       containers:
         - name: debug-dojo
           image: apurv25/debug-dojo:latest
-          imagePullPolicy: Always
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
 

@@ -7,7 +7,7 @@ metadata:
 spec:
   type: ClusterIP
   selector:
-    app: dojo
+    app: debug-dojo
   ports:
     - name: http
       protocol: TCP
