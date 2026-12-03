@@ -137,3 +137,11 @@ Thumbs.db
 *.tfstate.*
 terraform.tfvars
 crash.log
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/terraform.tfvars
+k8s/secret.yml
+node_modules/
+*.log
+cookies.txt
