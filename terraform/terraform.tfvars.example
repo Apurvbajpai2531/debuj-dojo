@@ -1,0 +1,4 @@
+# cp terraform.tfvars.example terraform.tfvars
+# Do not put the API key here. Use the TF_VAR_groq_api_key environment variable.
+namespace  = "dojo-tf"
+groq_model = "openai/gpt-oss-120b"

@@ -130,3 +130,10 @@ fix-llm.js
 # OS files
 .DS_Store
 Thumbs.db
+
+
+
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+crash.log
