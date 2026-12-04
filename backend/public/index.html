@@ -919,9 +919,11 @@ async function benchmark(ch,you,secs){try{if(!ch||ch.id==='gen'||!$('#bm'))retur
 for(const st of j.steps){agentExec(sb,st.action);n++;if(sb.won)break}if(!sb.won||!$('#bm'))return;
 const verdict=you<=n?'You matched or beat the demo agent!':you<=n*2?'Close! The agent was a bit more direct.':'The agent took a straighter path. Watch it to compare approaches.';
 $('#bm').innerHTML='🤖 Demo agent: <b>'+n+'</b> step'+(n===1?'':'s')+' · you: <b>'+you+'</b> command'+(you===1?'':'s')+' in '+fmt(secs)+'. '+verdict+' <a href="#agent-'+ch.id+'">Watch the agent</a>'}catch(e){}}
+const escHTML=s=>String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 function chal(id){const ch=CH.find(c=>c.id===id)||(id==='gen'&&GEN);if(!ch)return dojo();let hn=0;const rw=()=>Math.max(10,ch.xp-hn*10),t0=Date.now();
-app.innerHTML=`<div class="wrap"><div class="bar2"><a href="#dojo">← Dojo</a><b>${ch.title} <span class="chip">${ch.cat}</span></b><span class="mono" id="tm">00:00</span><span>Reward <b id="rw" style="flex:none">${rw()}</b> XP</span><a class="btn sm" href="#agent-${id}" title="Watch an AI agent solve this in its own sandbox (no XP)">🤖 Watch agent</a><button class="btn" id="ai">Ask AI Sensei (−10 XP)</button><button class="btn" id="hb">Hint (−10 XP)</button></div>
-<div class="grid"><div><div class="card"><p style="margin:0">${ch.story}</p></div><div class="card" id="ms"></div><div id="hs"></div>${edHTML}</div>${termHTML}</div></div>`;
+const safeTitle=escHTML(ch.title),safeCat=escHTML(ch.cat),safeStory=escHTML(ch.story),safeId=encodeURIComponent(String(id));
+app.innerHTML=`<div class="wrap"><div class="bar2"><a href="#dojo">← Dojo</a><b>${safeTitle} <span class="chip">${safeCat}</span></b><span class="mono" id="tm">00:00</span><span>Reward <b id="rw" style="flex:none">${rw()}</b> XP</span><a class="btn sm" href="#agent-${safeId}" title="Watch an AI agent solve this in its own sandbox (no XP)">🤖 Watch agent</a><button class="btn" id="ai">Ask AI Sensei (−10 XP)</button><button class="btn" id="hb">Hint (−10 XP)</button></div>
+<div class="grid"><div><div class="card"><p style="margin:0">${safeStory}</p></div><div class="card" id="ms"></div><div id="hs"></div>${edHTML}</div>${termHTML}</div></div>`;
 $('#rw').textContent=rw();TM=setInterval(()=>$('#tm').textContent=fmt((Date.now()-t0)/1000|0),1000);
 $('#hb').onclick=()=>{if(hn>=ch.hints.length)return;const d=document.createElement('div');d.className='hint';d.textContent='Sensei: '+ch.hints[hn++];$('#hs').appendChild(d);$('#rw').textContent=rw();if(hn>=ch.hints.length)$('#hb').disabled=true};
 boot(ch);mission(ch);chat(ch,()=>{hn++;$('#rw').textContent=rw()});
