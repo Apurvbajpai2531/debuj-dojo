@@ -1,0 +1,44 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: debug-dojo-alerts
+  namespace: monitoring
+  labels:
+    release: kps
+spec:
+  groups:
+    - name: debug-dojo
+      rules:
+        - alert: DojoPodNotReady
+          expr: kube_pod_status_ready{condition="true", namespace=~"dojo|dojo-tf"} == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Pod {{ $labels.pod }} in {{ $labels.namespace }} is not ready"
+
+        - alert: DojoPodRestarting
+          expr: increase(kube_pod_container_status_restarts_total{namespace=~"dojo|dojo-tf"}[15m]) > 2
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod {{ $labels.pod }} restarted more than twice in 15 minutes"
+
+        - alert: DojoDeploymentUnavailable
+          expr: kube_deployment_status_replicas_available{namespace=~"dojo|dojo-tf"} < kube_deployment_spec_replicas{namespace=~"dojo|dojo-tf"}
+          for: 3m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Deployment {{ $labels.deployment }} has fewer available replicas than desired"
+
+        - alert: DojoHighMemory
+          expr: |
+            container_memory_working_set_bytes{namespace=~"dojo|dojo-tf", container!="", container!="POD"}
+              / on(namespace, pod, container) group_left()
+            kube_pod_container_resource_limits{namespace=~"dojo|dojo-tf", resource="memory"} > 0.85
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod {{ $labels.pod }} is using over 85% of its memory limit"

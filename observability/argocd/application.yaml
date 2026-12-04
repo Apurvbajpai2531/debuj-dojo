@@ -1,0 +1,23 @@
+# ArgoCD watches your Git repo and keeps the cluster in sync with the k8s/ folder.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: debug-dojo
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/YOUR_USER/debug-dojo.git   # change this
+    targetRevision: main
+    path: k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dojo
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+    # Manual sync by default. Enable auto-sync only after the k8s/ files match the
+    # running setup (see the DATA_FILE note), otherwise selfHeal reverts your fixes.
+    # automated:
+    #   prune: true
+    #   selfHeal: true

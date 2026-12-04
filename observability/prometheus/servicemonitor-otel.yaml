@@ -1,0 +1,17 @@
+# Lets Prometheus scrape the app metrics that the OTel Collector re-exposes on port 8889.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: otel-collector-app-metrics
+  namespace: monitoring
+  labels:
+    release: kps
+spec:
+  namespaceSelector:
+    matchNames: [observability]
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: otel
+  endpoints:
+    - port: prom-exporter
+      interval: 15s

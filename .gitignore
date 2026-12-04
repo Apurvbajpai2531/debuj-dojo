@@ -1,147 +1,32 @@
-.env
-node_modules/
-backend/data/
 
-
-# Temporary backup files
-*.bak
-*.bakg
-*.backup
-*.old
-*.orig
-*~
-
-# Temporary patch and fix scripts
+# local backups and one-off patch scripts
+*.bak*
 patch-*.js
 fix-llm.js
 
-# Environment files and secrets
-.env
-.env.*
-!.env.example
-
-# Logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-pnpm-debug.log*
-
-#Temporary backup files
-
-*.bak
-*.bakg
-*.backup
-*.old
-*.orig
-*~
-
-#Temporary patch and fix scripts
-
-patch-*.js
-fix-llm.js
-
-#Environment files and secrets
-
-.env
-.env.*
-!.env.example
-
-#Logs
-
-.log
-npm-debug.log
-yarn-debug.log*
-pnpm-debug.log*
-
-#Dependencies
-
-node_modules/
-
-Build outputs
-
-dist/
-build/
-coverage/
-
-#OS and editor files
-
-.DS_Store
-Thumbs.db
-.vscode/
-.idea/
-
-
-
+# secrets and runtime data
 k8s/secret.yml
-
-
-
-# Backup files
-*.bak
-*.bak*
-*.bakg
-
-# Temporary patch scripts
-patch-*.js
-fix-llm.js
-
-# Backup and temporary configuration files
-*.yml.bak*
-*.yaml.bak*
-*.json.bak*
-
-# Environment files
+backend/data/
+cookies.txt
 .env
-.env.*
-!.env.example
-
-# Logs
-*.log
-
-# OS files
-.DS_Store
-Thumbs.db
-
-
-
-
-# Backup files
-*.bak
-*.bak*
-*.bakg
-
-# Temporary patch scripts
-patch-*.js
-fix-llm.js
-
-# Backup and temporary configuration files
-*.yml.bak*
-*.yaml.bak*
-*.json.bak*
-
-# Environment files
-.env
-.env.*
-!.env.example
-
-# Logs
-*.log
-
-# OS files
-.DS_Store
-Thumbs.db
-
-
-
+node_modules/
 *.tfstate
 *.tfstate.*
-terraform.tfvars
-crash.log
 terraform/.terraform/
-terraform/*.tfstate
-terraform/*.tfstate.*
 terraform/terraform.tfvars
+# local backups and one-off patch scripts
+*.bak*
+patch-*.js
+fix-llm.js
+
+# secrets and runtime data
 k8s/secret.yml
-node_modules/
-*.log
+backend/data/
 cookies.txt
+.env
+node_modules/
+*.tfstate
+*.tfstate.*
+terraform/.terraform/
+terraform/terraform.tfvars
+EOF

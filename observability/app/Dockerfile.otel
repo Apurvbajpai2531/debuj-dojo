@@ -1,0 +1,11 @@
+# Adds OpenTelemetry auto-instrumentation on top of your existing image. No app code changes.
+# Adds OpenTelemetry auto-instrumentation on top of your existing image. No app code changes.
+FROM apurv25/debug-dojo:latest
+USER root
+RUN mkdir -p /otel && cd /otel && npm init -y >/dev/null \
+ && npm install --omit=dev @opentelemetry/api @opentelemetry/auto-instrumentations-node \
+ && chown -R node:node /otel
+USER node
+# NODE_PATH lets Node find the package in /otel, and the package name makes the exports map work.
+ENV NODE_PATH=/otel/node_modules
+ENV NODE_OPTIONS="--require @opentelemetry/auto-instrumentations-node/register"
