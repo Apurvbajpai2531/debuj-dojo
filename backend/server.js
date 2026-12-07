@@ -182,7 +182,8 @@ app.post('/api/sensei', async (req, res) => {
   try {
     const text = await llm(SYSTEM, [{ role: 'user', content: `Challenge: ${challenge}\n<commands>${clipHist(history).join('\n')}</commands>\n<files>${JSON.stringify(clipFiles(files))}</files>` }], 250);
     res.json({ answer: text || local.answer, source: text ? 'ai' : 'local' });
-  } catch {
+  } catch (e) {
+    console.error('Agent step failed:', e.message);
     res.json(local); // never leave the player without help
   }
 });
@@ -209,7 +210,8 @@ function recoverToolCall(raw) {
     const a = g && g.arguments !== undefined ? g.arguments : g;
     const out = typeof a === 'string' ? a : JSON.stringify(a);
     return out && out.length < 20000 ? out : null;
-  } catch { return null; }
+  } catch (e) {
+    console.error('Agent step failed:', e.message); return null; }
 }
 // Groq chat completion (OpenAI-compatible). Returns the reply text. Logs every problem to the server terminal.
 async function llm(system, messages, max = 400, opts = {}) {
@@ -331,7 +333,8 @@ app.post('/api/generate', aiLimit, async (req, res) => {
     const ch = cleanGen(JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)));
     if (!ch) throw new Error('invalid challenge');
     res.json(ch);
-  } catch { res.status(502).json({ error: 'The AI returned an unusable challenge. Try again or rephrase the topic.' }); }
+  } catch (e) {
+    console.error('Agent step failed:', e.message); res.status(502).json({ error: 'The AI returned an unusable challenge. Try again or rephrase the topic.' }); }
 });
 
 const ALL = Object.keys(CH_XP);
@@ -439,11 +442,13 @@ app.post('/api/agent/step', agentLimit, async (req, res) => {
   }
   try {
     const text = await llm(SYSTEM_AGENT, msgs, 500, { recover: true });
+    console.error('Agent raw model reply:', text.slice(0, 2000));
     const obj = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
     const action = cleanAction(obj.action);
     if (!action) throw new Error('bad action');
     res.json({ thought: String(obj.thought || '').slice(0, 300), action, source: 'ai' });
-  } catch {
+  } catch (e) {
+    console.error('Agent step failed:', e.message);
     // First step failed: fall back to the built-in demo agent. Mid-run: stop cleanly instead of mixing two planners.
     if (hist.length === 0 && challenge) return res.json(localStep());
     res.json({ thought: 'The AI service did not answer properly.', action: { type: 'finish', summary: 'Stopped: the AI service returned an unusable reply.' }, source: 'ai' });
@@ -471,7 +476,8 @@ app.post('/api/coach', aiLimit, async (req, res) => {
   try {
     const answer = await llm(SYSTEM_COACH, [{ role: 'user', content: `<progress>${summary.trim()}</progress>` }], 300);
     res.json(answer ? { answer, source: 'ai' } : { answer: '', source: 'local' });
-  } catch { res.json({ answer: '', source: 'local' }); }
+  } catch (e) {
+    console.error('Agent step failed:', e.message); res.json({ answer: '', source: 'local' }); }
 });
 app.get('/api/agent/playbook/:id', auth, (req, res) => {
   const id = req.params.id, pb = PLAYBOOKS[id];
