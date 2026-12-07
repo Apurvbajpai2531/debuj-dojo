@@ -444,7 +444,8 @@ app.post('/api/agent/step', agentLimit, async (req, res) => {
     const text = await llm(SYSTEM_AGENT, msgs, 500, { recover: true });
     console.error('Agent raw model reply:', text.slice(0, 2000));
     const obj = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-    const action = cleanAction(obj.action);
+    const candidate = obj.action || (Array.isArray(obj.cmd) && obj.cmd[0] === "bash" && obj.cmd[1] === "-lc" ? { type: "run", cmd: obj.cmd[2] } : null);
+    const action = cleanAction(candidate);
     if (!action) throw new Error('bad action');
     res.json({ thought: String(obj.thought || '').slice(0, 300), action, source: 'ai' });
   } catch (e) {
