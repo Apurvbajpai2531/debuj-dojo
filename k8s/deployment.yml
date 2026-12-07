@@ -31,6 +31,8 @@ spec:
               memory: 512Mi
 
           env:
+            - name: DATA_FILE
+              value: /app/data/db.json
             - name: GROQ_API_KEY
               valueFrom:
                 secretKeyRef:
