@@ -221,7 +221,7 @@ async function llm(system, messages, max = 400, opts = {}) {
       method: 'POST',
       signal: AbortSignal.timeout(20000),
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + process.env.GROQ_API_KEY },
-      body: JSON.stringify({ model: process.env.GROQ_MODEL || 'openai/gpt-oss-20b', max_tokens: max + 800, temperature: 0.4, response_format: { type: 'json_object' }, reasoning_format: 'hidden', messages: [{ role: 'system', content: system }, ...messages] }),
+      body: JSON.stringify({ model: process.env.GROQ_MODEL || 'openai/gpt-oss-20b', max_tokens: max + 800, temperature: 0.4, response_format: { type: 'json_schema', json_schema: { name: 'agent_step', strict: true, schema: { type: 'object', properties: { thought: { type: 'string' }, action: { anyOf: [ { type: 'object', properties: { type: { type: 'string', enum: ['run'] }, cmd: { type: 'string' } }, required: ['type', 'cmd'], additionalProperties: false }, { type: 'object', properties: { type: { type: 'string', enum: ['write'] }, path: { type: 'string' }, content: { type: 'string' } }, required: ['type', 'path', 'content'], additionalProperties: false }, { type: 'object', properties: { type: { type: 'string', enum: ['finish'] }, summary: { type: 'string' } }, required: ['type', 'summary'], additionalProperties: false } ] } }, required: ['thought', 'action'], additionalProperties: false } } }, reasoning_format: 'hidden', messages: [{ role: 'system', content: system }, ...messages] }),
     });
   } catch (e) { console.error('Groq network error:', e.message); throw e; }
   const raw = await r.text();
