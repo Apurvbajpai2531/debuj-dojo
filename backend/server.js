@@ -308,8 +308,13 @@ async function llm(system, messages, max = 400, opts = {}) {
     let detail = raw.slice(0, 1000);
     try {
       const parsed = JSON.parse(raw);
-      detail = parsed.error?.code + ': ' +
-        (parsed.error?.message || parsed.error?.failed_generation || detail);
+      const err = parsed.error || {};
+      console.error('Groq error code:', err.code);
+      console.error('Groq error message:', err.message);
+      if (err.failed_generation) {
+        console.error('Groq failed generation:', err.failed_generation);
+      }
+      detail = (err.code || 'unknown') + ': ' + (err.message || detail);
     } catch {}
 
     console.error('Groq API error:', r.status, detail);
