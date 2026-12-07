@@ -212,40 +212,50 @@ function recoverToolCall(raw) {
     try {
       g = JSON.parse(failed);
     } catch {
-      const match = failed.match(/"arguments"\s*:\s*/);
-      if (!failed.includes('"name":"assistant.run"') && !failed.includes('"name": "assistant.run"')) return null;
+      const match = failed.match(/\{[\s\S]*\}/);
       if (!match) return null;
-
-      let cmd = failed.slice(match.index + match[0].length).trim();
-      if (cmd.endsWith('}')) cmd = cmd.slice(0, -1).trim();
-
-      if (!cmd || cmd.length > 200 || cmd.includes('\n')) return null;
-
-      return JSON.stringify({
-        thought: 'Executing recovered command.',
-        action: { type: 'run', cmd }
-      });
+      try {
+        g = JSON.parse(match[0]);
+      } catch {
+        return null;
+      }
     }
 
-    if (g && g.name === 'assistant.run') {
+    if (!g || typeof g !== 'object') return null;
+
+    if (g.name === 'assistant.run') {
       const a = g.arguments;
       const cmd = typeof a === 'string' ? a : a && (a.cmd || a.command);
-      if (!cmd || typeof cmd !== 'string' || cmd.length > 200 || cmd.includes('\n')) return null;
+      if (typeof cmd !== 'string' || !cmd.trim() || cmd.length > 200 || /[\n\r]/.test(cmd)) return null;
 
       return JSON.stringify({
         thought: 'Executing recovered command.',
-        action: { type: 'run', cmd }
+        action: { type: 'run', cmd: cmd.trim() }
       });
     }
 
-    if (g && Array.isArray(g.cmd) && g.cmd[0] === 'bash' && g.cmd[1] === '-lc' && typeof g.cmd[2] === 'string') {
+    let a = g.arguments;
+
+    if (typeof a === 'string') {
+      try {
+        a = JSON.parse(a);
+      } catch {
+        return null;
+      }
+    }
+
+    if (a && typeof a === 'object' && !Array.isArray(a)) {
+      return JSON.stringify(a);
+    }
+
+    if (g.action) return JSON.stringify(g);
+
+    if (Array.isArray(g.cmd) && g.cmd[0] === 'bash' && g.cmd[1] === '-lc' && typeof g.cmd[2] === 'string') {
       return JSON.stringify({
         thought: 'Executing recovered command.',
         action: { type: 'run', cmd: g.cmd[2] }
       });
     }
-
-    if (g && g.action) return JSON.stringify(g);
 
     return null;
   } catch (e) {
@@ -432,7 +442,7 @@ app.post('/api/generate', aiLimit, async (req, res) => {
   let content = `<topic>${topic.trim()}</topic>`;
   if (prev && report) content += `\nYour previous attempt (JSON):\n${JSON.stringify(prev)}\nVerification report from running your solution in the sandbox:\n${report}\nReturn a corrected, complete JSON object. Fix the problem and keep the same topic.`;
   try {
-    const text = await llm(SYSTEM_GEN, [{ role: 'user', content }], 1800, { json: true });
+    const text = await llm(SYSTEM_GEN, [{ role: 'user', content }], 1800, { json: true, recover: true });
     const ch = cleanGen(JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)));
     if (!ch) throw new Error('invalid challenge');
     res.json(ch);
@@ -565,7 +575,7 @@ app.post('/api/agent/step', agentLimit, async (req, res) => {
     msgs.push({ role: 'user', content: `Observation:\n${h.observation}` });
   }
   try {
-    const text = await llm(SYSTEM_AGENT, msgs, 500, { schema: AGENT_RESPONSE_SCHEMA });
+    const text = await llm(SYSTEM_AGENT, msgs, 500, { schema: AGENT_RESPONSE_SCHEMA, recover: true });
     console.error('Agent raw model reply:', text.slice(0, 2000));
     const obj = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
     const candidate = obj.action || (Array.isArray(obj.cmd) && obj.cmd[0] === "bash" && obj.cmd[1] === "-lc" ? { type: "run", cmd: obj.cmd[2] } : null);
