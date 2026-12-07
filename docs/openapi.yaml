@@ -1,0 +1,736 @@
+openapi: 3.0.3
+info:
+  title: Debug Dojo API
+  version: 1.0.0
+  description: |
+    REST API of the Debug Dojo learning platform (Express backend).
+
+    **Authentication.** Call `POST /api/auth/login` (or register). The server answers with an
+    HttpOnly session cookie and every protected endpoint reads that cookie. Postman and curl
+    keep it in their cookie jar for you.
+
+    **Errors.** Failures return JSON: `{ "error": "message" }`.
+
+    **Rate limits.** About 60 requests per minute for the whole API, 10 per minute for register and
+    login, plus separate limits on the AI, agent and CTF endpoints. Responses carry `RateLimit-*`
+    headers. A limited request gets HTTP 429.
+
+    **Not confirmed from the source code** (marked in the schemas): the exact fields of the user
+    object returned by register, login and `/api/auth/me`, the body accepted by `POST /api/progress`,
+    the exact response of `/api/agent/step`, and the wrapper of the `/api/generate` response.
+    Run the Postman collection once and compare the real responses with these schemas.
+servers:
+  - url: http://localhost:3000
+    description: kubectl / ArgoCD deployment (port-forward 3000)
+  - url: http://localhost:3001
+    description: Terraform deployment (port-forward 3001)
+tags:
+  - name: Health
+  - name: Auth
+  - name: Progress
+  - name: Leaderboard
+  - name: AI
+  - name: Agent
+  - name: CTF
+  - name: Certificate
+  - name: Rooms
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Liveness check
+      description: Public. Safe to use for Kubernetes HTTP probes.
+      responses:
+        "200":
+          description: Server is up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  uptime: { type: integer, description: Seconds since start, example: 1234 }
+                  ai: { type: boolean, description: True when GROQ_API_KEY is set }
+                  model: { type: string, example: openai/gpt-oss-120b }
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Create an account and start a session
+      description: Rate limited to 10 requests per minute. Sets the session cookie on success.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credentials" }
+      responses:
+        "201":
+          description: Account created and logged in
+          headers:
+            Set-Cookie:
+              description: HttpOnly session cookie
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409":
+          description: Username already taken
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503":
+          description: Signups are closed (5000 users reached)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in
+      description: Rate limited to 10 requests per minute. Sets the session cookie on success.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credentials" }
+      responses:
+        "200":
+          description: Logged in
+          headers:
+            Set-Cookie:
+              description: HttpOnly session cookie
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401":
+          description: Wrong username or password
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out and clear the cookie
+      responses:
+        "200":
+          description: Session removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Current user
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: The logged-in user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/progress:
+    get:
+      tags: [Progress]
+      summary: Solved challenges, XP and CTF flags of the current user
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: Progress
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  done:
+                    type: object
+                    description: Map of challenge id to the stored solve record
+                    additionalProperties: true
+                  xp: { type: integer, example: 120 }
+                  ctf:
+                    type: array
+                    description: Ids of captured CTF flags
+                    items: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Progress]
+      summary: Save solved challenges
+      description: |
+        Only the first solve of each challenge counts, so existing progress is never overwritten.
+        **The exact body is validated by `cleanDone()` in `server.js` and is not confirmed here.**
+        Copy a real body from the browser (DevTools, Network tab) after solving a challenge.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  xp: { type: integer, example: 150 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/leaderboard:
+    get:
+      tags: [Leaderboard]
+      summary: Top 10 players by XP
+      description: Public. Players with 0 XP are left out.
+      responses:
+        "200":
+          description: Sorted list, highest XP first
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 10
+                items:
+                  type: object
+                  properties:
+                    id: { type: string, example: asha }
+                    name: { type: string, example: asha }
+                    xp: { type: integer, example: 300 }
+  /api/sensei:
+    post:
+      tags: [AI]
+      summary: Hint for a challenge (Ask AI Sensei)
+      description: |
+        Works without login and without an API key, but then returns the built-in hint
+        (`source: local`). The AI answer (`source: ai`) needs a logged-in user and `GROQ_API_KEY`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge]
+              properties:
+                challenge: { $ref: "#/components/schemas/ChallengeId" }
+                history:
+                  type: array
+                  description: Recent terminal commands
+                  items: { type: string }
+                files:
+                  description: Current file contents of the lab (shape defined by the browser client)
+      responses:
+        "200": { $ref: "#/components/responses/AiAnswer" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /api/chat:
+    post:
+      tags: [AI]
+      summary: Chat with Sensei
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge, messages]
+              properties:
+                challenge: { $ref: "#/components/schemas/ChallengeId" }
+                messages: { $ref: "#/components/schemas/Messages" }
+                history:
+                  type: array
+                  items: { type: string }
+                files: {}
+      responses:
+        "200": { $ref: "#/components/responses/AiAnswer" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/explain:
+    post:
+      tags: [AI]
+      summary: Explain an error message
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text:
+                  type: string
+                  maxLength: 800
+                  example: "bash: ./run.sh: Permission denied"
+      responses:
+        "200": { $ref: "#/components/responses/AiAnswer" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/tutor:
+    post:
+      tags: [AI]
+      summary: Dojo Tutor (multi-turn lesson help)
+      description: "An empty `answer` with source `local` means the page should show its built-in manual."
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lesson, messages]
+              properties:
+                lesson:
+                  type: string
+                  pattern: "^[a-z0-9_-]{0,30}$"
+                  example: permissions
+                messages: { $ref: "#/components/schemas/Messages" }
+                history:
+                  type: array
+                  items: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/AiAnswer" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/coach:
+    post:
+      tags: [AI]
+      summary: Study-plan advice from a progress summary
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [summary]
+              properties:
+                summary:
+                  type: string
+                  minLength: 10
+                  maxLength: 1200
+                  example: "Solved 3 of 13 challenges. Weak at permissions. 5 hints used."
+      responses:
+        "200": { $ref: "#/components/responses/AiAnswer" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/generate:
+    post:
+      tags: [AI]
+      summary: Generate a debugging challenge from a topic
+      description: |
+        Calls the LLM and can take several seconds. Needs `GROQ_API_KEY` (otherwise 503).
+        Pass `previous` and `problem` to ask the model to repair an attempt that failed the
+        browser's sandbox check. The success body is a challenge object
+        (title, story, files, rules, hints, why, solution); its exact wrapper is not confirmed.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [topic]
+              properties:
+                topic:
+                  type: string
+                  minLength: 3
+                  maxLength: 80
+                  example: world-writable config file
+                previous:
+                  type: object
+                  description: The previous generated challenge (repair mode)
+                  additionalProperties: true
+                problem:
+                  type: string
+                  maxLength: 600
+                  description: What the sandbox check found wrong with the previous attempt
+      responses:
+        "200":
+          description: Generated challenge
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503":
+          description: GROQ_API_KEY is not set on the server
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/agent/step:
+    post:
+      tags: [Agent]
+      summary: Ask the agent for its next step
+      description: |
+        The browser runs each returned command in its own sandbox and sends the result back in
+        `steps` on the next call. The agent only supports three action types: run a command,
+        write a file, or finish. The response carries the agent's reasoning and the next action;
+        its exact field names are not confirmed here.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [goal, steps]
+              properties:
+                goal:
+                  type: string
+                  minLength: 3
+                  maxLength: 300
+                  example: Create a folder called report with three text files in it
+                challenge: { $ref: "#/components/schemas/ChallengeId" }
+                story: { type: string }
+                mode: { type: string }
+                steps:
+                  type: array
+                  description: Steps taken so far, with their observations. Limited to a maximum count.
+                  items: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Next step
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/agent/playbook/{id}:
+    get:
+      tags: [Agent]
+      summary: Built-in demo agent steps for a challenge
+      description: Only available after the user has solved that challenge.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/ChallengeId" }
+      responses:
+        "200":
+          description: Recorded steps
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  steps:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        thought: { type: string }
+                        action: { type: object, additionalProperties: true }
+                  done: { description: Final message shown when the playbook ends }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Solve the challenge first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: No playbook for that id
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/ctf/submit:
+    post:
+      tags: [CTF]
+      summary: Submit a captured flag
+      description: Points are awarded once per flag. Flags are compared in constant time.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, flag]
+              properties:
+                id:
+                  type: string
+                  description: CTF box id
+                flag:
+                  type: string
+                  maxLength: 200
+                  example: "flag{example}"
+      responses:
+        "200":
+          description: Result of the submission
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  correct: { type: boolean }
+                  points: { type: integer, description: "Points for this flag (0 when wrong)" }
+                  xp: { type: integer, description: Total score of the user }
+                  solved:
+                    type: array
+                    items: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/certificate:
+    post:
+      tags: [Certificate]
+      summary: Issue (or fetch) the completion certificate
+      description: Requires all challenges to be solved. Calling it again returns the same certificate.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: Certificate
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  id: { type: string, example: DD-1A2B3C4D5E }
+                  xp: { type: integer }
+                  date: { type: string, format: date }
+                  total: { type: integer, description: Number of challenges }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Not all challenges are solved yet
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string }
+                  solved: { type: integer }
+                  total: { type: integer }
+  /api/verify/{id}:
+    get:
+      tags: [Certificate]
+      summary: Check a certificate id
+      description: Public, so an employer can verify a certificate without logging in.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, example: DD-1A2B3C4D5E }
+      responses:
+        "200":
+          description: Always 200. Look at the `valid` field.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid: { type: boolean }
+                  name: { type: string }
+                  date: { type: string, format: date }
+                  xp: { type: integer }
+  /api/rooms:
+    get:
+      tags: [Rooms]
+      summary: Rooms the current user belongs to
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: List of rooms
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    code: { type: string, example: A1B2C3 }
+                    name: { type: string }
+                    owner: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Rooms]
+      summary: Create a room (team leaderboard)
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  pattern: "^\\w[\\w -]{1,39}$"
+                  example: Class 12B
+      responses:
+        "201":
+          description: Room created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string, description: 6-character join code, example: A1B2C3 }
+                  name: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503":
+          description: Room limit reached (500)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/rooms/join:
+    post:
+      tags: [Rooms]
+      summary: Join a room with its code
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, description: Case-insensitive, example: A1B2C3 }
+      responses:
+        "200":
+          description: Joined (or already a member)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string }
+                  name: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: No room with that code
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: Room is full (100 members)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/rooms/{code}:
+    get:
+      tags: [Rooms]
+      summary: Room members ranked by XP
+      description: Only members can see a room. Others get 404.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string, example: A1B2C3 }
+      responses:
+        "200":
+          description: Room with members
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string }
+                  name: { type: string }
+                  owner: { type: string }
+                  members:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        user: { type: string }
+                        xp: { type: integer }
+                        solved: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: Room not found, or you are not a member
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+      description: |
+        HttpOnly, SameSite=Strict session cookie set by login and register. The real cookie
+        name is a constant inside `server.js`. Clients only need to keep cookies.
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string, example: login required }
+    Credentials:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          pattern: "^[a-z0-9_]{3,16}$"
+          example: asha_01
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
+          format: password
+    User:
+      type: object
+      description: User view returned by register, login and /me. Fields are not confirmed from the source.
+      additionalProperties: true
+    ChallengeId:
+      type: string
+      enum: [perm, sshkey, secret, sshd, leak, brute, miner, dockerfile, trivy, deps, iam, sqli, ports]
+    Messages:
+      type: array
+      description: Chat history. Only the last 8 user and assistant messages are used.
+      items:
+        type: object
+        required: [role, content]
+        properties:
+          role: { type: string, enum: [user, assistant] }
+          content: { type: string }
+    AiAnswer:
+      type: object
+      properties:
+        answer: { type: string }
+        source:
+          type: string
+          enum: [ai, local]
+          description: "`local` means the built-in fallback was used (no key, not logged in, or the AI failed)"
+  responses:
+    AiAnswer:
+      description: Answer from the model, or the local fallback
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AiAnswer" }
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Not logged in
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: Too many requests. Check the RateLimit-* headers and wait.
