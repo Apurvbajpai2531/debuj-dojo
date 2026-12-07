@@ -34,7 +34,7 @@ config:
   exporters:
     prometheus:
       endpoint: 0.0.0.0:8889
-    otlp/jaeger:
+    otlp_grpc/jaeger:
       endpoint: jaeger.observability.svc.cluster.local:4317
       tls:
         insecure: true
@@ -45,7 +45,7 @@ config:
       traces:
         receivers: [otlp]
         processors: [memory_limiter, batch]
-        exporters: [otlp/jaeger, debug]
+        exporters: [otlp_grpc/jaeger, debug]
       metrics:
         receivers: [otlp]
         processors: [memory_limiter, batch]
