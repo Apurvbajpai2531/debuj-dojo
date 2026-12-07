@@ -1,0 +1,37 @@
+- name: Create the argocd namespace
+  kubernetes.core.k8s:
+    api_version: v1
+    kind: Namespace
+    name: argocd
+    state: present
+
+- name: Install ArgoCD (server-side apply, the manifests are large)
+  ansible.builtin.command: >-
+    kubectl --context {{ kube_context }} apply -n argocd --server-side --force-conflicts
+    -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+  changed_when: false
+
+- name: Wait for the ArgoCD server
+  ansible.builtin.command: >-
+    kubectl --context {{ kube_context }} -n argocd
+    rollout status deployment/argocd-server --timeout=300s
+  changed_when: false
+
+- name: Let Prometheus scrape ArgoCD
+  kubernetes.core.k8s:
+    state: present
+    src: "{{ project_root }}/observability/prometheus/servicemonitor-argocd.yaml"
+  when: install_observability | bool
+
+- name: Create the ArgoCD Application for the app
+  kubernetes.core.k8s:
+    state: present
+    src: "{{ project_root }}/observability/argocd/application.yaml"
+  when: apply_argocd_app | bool
+
+- name: How to log in to ArgoCD
+  ansible.builtin.debug:
+    msg:
+      - "Open:     kubectl -n argocd port-forward svc/argocd-server 8080:443  ->  https://localhost:8080"
+      - "User:     admin"
+      - "Password: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo"

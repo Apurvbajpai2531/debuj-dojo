@@ -1,0 +1,81 @@
+- name: Remember whether the deployment already exists
+  ansible.builtin.command: >-
+    kubectl --context {{ kube_context }} -n {{ app_namespace }} get deployment dojo-deployment
+  register: dep_before
+  changed_when: false
+  failed_when: false
+
+- name: Build the app image from the project Dockerfile
+  ansible.builtin.command: "docker build -t {{ app_image }} {{ project_root }}"
+  when: build_image | bool
+  changed_when: true
+
+- name: Load the image into the kind cluster
+  ansible.builtin.command: "kind load docker-image {{ app_image }} --name {{ kind_cluster_name }}"
+  when: build_image | bool
+  changed_when: true
+
+- name: Create the app namespace
+  kubernetes.core.k8s:
+    api_version: v1
+    kind: Namespace
+    name: "{{ app_namespace }}"
+    state: present
+
+- name: Check whether the Groq secret already exists
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Secret
+    name: "{{ app_secret_name }}"
+    namespace: "{{ app_namespace }}"
+  register: secret_info
+
+- name: Stop if there is no Groq key and no existing secret
+  ansible.builtin.assert:
+    that: (groq_api_key | length > 0) or (secret_info.resources | length > 0)
+    fail_msg: >-
+      No GROQ_API_KEY in the environment and no existing secret.
+      Run: read -rsp "Groq key: " GROQ_API_KEY; echo; export GROQ_API_KEY
+
+- name: Create or update the Groq secret
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: "{{ app_secret_name }}"
+        namespace: "{{ app_namespace }}"
+      type: Opaque
+      data:
+        GROQ_API_KEY: "{{ groq_api_key | b64encode }}"
+  when: groq_api_key | length > 0
+  no_log: true
+
+- name: Prepare the hostPath folder on the kind node (local dev only)
+  ansible.builtin.command: >-
+    docker exec {{ kind_cluster_name }}-control-plane
+    sh -c "mkdir -p {{ host_path }} && chmod -R 777 {{ host_path }}"
+  when: fix_hostpath_permissions | bool
+  changed_when: false
+
+- name: Apply the k8s manifests
+  ansible.builtin.command: "kubectl --context {{ kube_context }} apply -k {{ project_root }}/k8s"
+  register: k8s_apply
+  changed_when: "'created' in k8s_apply.stdout or 'configured' in k8s_apply.stdout"
+
+- name: Restart the app so it picks up the new image
+  ansible.builtin.command: >-
+    kubectl --context {{ kube_context }} -n {{ app_namespace }} rollout restart deployment/dojo-deployment
+  when: (build_image | bool) and dep_before.rc == 0
+  changed_when: true
+
+- name: Wait for the app rollout
+  ansible.builtin.command: >-
+    kubectl --context {{ kube_context }} -n {{ app_namespace }}
+    rollout status deployment/dojo-deployment --timeout=180s
+  changed_when: false
+
+- name: How to open the app
+  ansible.builtin.debug:
+    msg: "kubectl -n {{ app_namespace }} port-forward svc/debug-dojo 3000:80  ->  http://localhost:3000"

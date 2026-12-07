@@ -1,0 +1,73 @@
+- name: Docker must already be installed
+  ansible.builtin.command: docker --version
+  register: docker_check
+  changed_when: false
+  failed_when: false
+
+- name: Stop early if Docker is missing
+  ansible.builtin.assert:
+    that: docker_check.rc == 0
+    fail_msg: Docker is not installed. Install it first (https://docs.docker.com/engine/install/).
+
+- name: Python libraries needed by the kubernetes.core modules
+  ansible.builtin.apt:
+    name: [python3-kubernetes, python3-yaml]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+
+- name: Check for kubectl
+  ansible.builtin.shell: command -v kubectl
+  register: kubectl_check
+  changed_when: false
+  failed_when: false
+
+- name: Install kubectl
+  ansible.builtin.get_url:
+    url: "https://dl.k8s.io/release/{{ kubectl_version }}/bin/linux/{{ arch }}/kubectl"
+    dest: "{{ bin_dir }}/kubectl"
+    mode: "0755"
+  become: true
+  when: kubectl_check.rc != 0
+
+- name: Check for kind
+  ansible.builtin.shell: command -v kind
+  register: kind_check
+  changed_when: false
+  failed_when: false
+
+- name: Install kind
+  ansible.builtin.get_url:
+    url: "https://kind.sigs.k8s.io/dl/{{ kind_version }}/kind-linux-{{ arch }}"
+    dest: "{{ bin_dir }}/kind"
+    mode: "0755"
+  become: true
+  when: kind_check.rc != 0
+
+- name: Check for helm
+  ansible.builtin.shell: command -v helm
+  register: helm_check
+  changed_when: false
+  failed_when: false
+
+- name: Install helm
+  ansible.builtin.unarchive:
+    src: "https://get.helm.sh/helm-{{ helm_version }}-linux-{{ arch }}.tar.gz"
+    dest: "{{ bin_dir }}"
+    remote_src: true
+    extra_opts: ["--strip-components=1", "--wildcards", "*/helm"]
+    creates: "{{ bin_dir }}/helm"
+  become: true
+  when: helm_check.rc != 0
+
+- name: Pin public DNS servers on the host (optional)
+  ansible.builtin.copy:
+    dest: /etc/systemd/resolved.conf.d/dns.conf
+    content: |
+      [Resolve]
+      DNS={{ dns_servers }}
+    mode: "0644"
+  become: true
+  when: manage_dns | bool
+  notify: Restart systemd-resolved

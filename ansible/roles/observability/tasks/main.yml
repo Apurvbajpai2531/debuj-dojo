@@ -1,0 +1,61 @@
+- name: Add Helm repositories
+  kubernetes.core.helm_repository:
+    name: "{{ item.name }}"
+    repo_url: "{{ item.url }}"
+  loop:
+    - { name: prometheus-community, url: "https://prometheus-community.github.io/helm-charts" }
+    - { name: open-telemetry, url: "https://open-telemetry.github.io/opentelemetry-helm-charts" }
+
+- name: Install Prometheus, Alertmanager and Grafana (kube-prometheus-stack)
+  kubernetes.core.helm:
+    name: kps
+    chart_ref: prometheus-community/kube-prometheus-stack
+    chart_version: "{{ kps_chart_version }}"
+    release_namespace: monitoring
+    create_namespace: true
+    values_files:
+      - "{{ project_root }}/observability/prometheus/values.yaml"
+    update_repo_cache: true
+    wait: true
+    wait_timeout: 10m
+
+- name: Apply alert rules and the Grafana dashboard
+  kubernetes.core.k8s:
+    state: present
+    src: "{{ project_root }}/observability/{{ item }}"
+  loop:
+    - prometheus/rules.yaml
+    - grafana/dashboard-dojo.yaml
+
+- name: Create the observability namespace
+  kubernetes.core.k8s:
+    api_version: v1
+    kind: Namespace
+    name: observability
+    state: present
+
+- name: Deploy Jaeger
+  kubernetes.core.k8s:
+    state: present
+    src: "{{ project_root }}/observability/otel/jaeger.yaml"
+
+- name: Install the OpenTelemetry Collector
+  kubernetes.core.helm:
+    name: otel
+    chart_ref: open-telemetry/opentelemetry-collector
+    release_namespace: observability
+    values_files:
+      - "{{ project_root }}/observability/otel/collector-values.yaml"
+    wait: true
+    wait_timeout: 5m
+
+- name: Let Prometheus scrape the collector
+  kubernetes.core.k8s:
+    state: present
+    src: "{{ project_root }}/observability/prometheus/servicemonitor-otel.yaml"
+
+- name: How to open the dashboards
+  ansible.builtin.debug:
+    msg:
+      - "Grafana:    kubectl -n monitoring port-forward svc/kps-grafana 3300:80  ->  http://localhost:3300"
+      - "Jaeger:     kubectl -n observability port-forward svc/jaeger 16686:16686  ->  http://localhost:16686"

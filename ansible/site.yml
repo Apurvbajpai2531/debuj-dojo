@@ -1,0 +1,30 @@
+- name: Debug Dojo platform
+  hosts: dojo_host
+  environment:
+    K8S_AUTH_CONTEXT: "{{ kube_context }}"
+
+  roles:
+    - { role: prereqs, tags: [prereqs] }
+    - { role: cluster, tags: [cluster] }
+    - { role: app, tags: [app] }
+    - { role: observability, tags: [observability], when: install_observability | bool }
+    - { role: argocd, tags: [argocd], when: install_argocd | bool }
+
+  post_tasks:
+    - name: Check that every namespace has pods and all of them are Running
+      ansible.builtin.shell: |
+        total=$(kubectl --context {{ kube_context }} get pods -n {{ item }} --no-headers 2>/dev/null | wc -l)
+        bad=$(kubectl --context {{ kube_context }} get pods -n {{ item }} --no-headers --field-selector=status.phase!=Running 2>/dev/null | wc -l)
+        echo "{{ item }}: $total pods, $bad not Running"
+        [ "$total" -gt 0 ] && [ "$bad" -eq 0 ]
+      loop: [dojo, monitoring, observability, argocd]
+      loop_control:
+        label: "{{ item }}"
+      register: pod_report
+      changed_when: false
+      tags: [verify]
+
+    - name: Pod summary
+      ansible.builtin.debug:
+        msg: "{{ pod_report.results | map(attribute='stdout') | list }}"
+      tags: [verify]

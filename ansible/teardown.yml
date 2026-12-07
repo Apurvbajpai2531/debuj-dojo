@@ -1,0 +1,11 @@
+# Deletes the kind cluster and everything in it (including app data).
+- name: Remove Debug Dojo cluster
+  hosts: dojo_host
+  vars_prompt:
+    - name: confirm
+      prompt: "Delete the kind cluster and ALL its data? (yes/no)"
+      private: false
+  tasks:
+    - name: Delete kind cluster
+      ansible.builtin.command: "kind delete cluster --name {{ kind_cluster_name }}"
+      when: confirm == 'yes'
