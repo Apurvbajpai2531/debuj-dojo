@@ -204,7 +204,7 @@ const clipFiles = (files) => {
 function recoverToolCall(raw) {
   try {
     const e = JSON.parse(raw).error;
-    if (!e || e.code !== 'tool_use_failed' || typeof e.failed_generation !== 'string') return null;
+    if (!e || ['tool_use_failed', 'json_validate_failed', 'output_parse_failed'].indexOf(e.code) === -1 || typeof e.failed_generation !== 'string') return null;
 
     const failed = e.failed_generation.trim();
     let g;
@@ -575,10 +575,12 @@ app.post('/api/agent/step', agentLimit, async (req, res) => {
     msgs.push({ role: 'user', content: `Observation:\n${h.observation}` });
   }
   try {
-    const text = await llm(SYSTEM_AGENT, msgs, 500, { schema: AGENT_RESPONSE_SCHEMA, recover: true });
+    const text = await llm(SYSTEM_AGENT, msgs, 500, { json: true, recover: true });
     console.error('Agent raw model reply:', text.slice(0, 2000));
     const obj = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-    const candidate = obj.action || (Array.isArray(obj.cmd) && obj.cmd[0] === "bash" && obj.cmd[1] === "-lc" ? { type: "run", cmd: obj.cmd[2] } : null);
+    const candidate = obj.action ||
+      (typeof obj.cmd === "string" ? { type: "run", cmd: obj.cmd } :
+      (Array.isArray(obj.cmd) && obj.cmd[0] === "bash" && obj.cmd[1] === "-lc" ? { type: "run", cmd: obj.cmd[2] } : null));
     const action = cleanAction(candidate);
     if (!action) throw new Error('bad action');
     res.json({ thought: String(obj.thought || '').slice(0, 300), action, source: 'ai' });
