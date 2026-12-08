@@ -126,7 +126,7 @@ Create the secret by hand so the key never enters Git. Run the `read` line on it
 read -rsp "Groq key: " K; echo
 ```
 ```bash
-kubectl -n dojo create secret generic debug-dojo-secret --from-literal=GROQ_API_KEY="$K"
+kubectl -n dojo create secret generic debug-dojo-secret --from-literal=GROQ_API_KEY=$K
 unset K
 kubectl -n dojo port-forward svc/debug-dojo 3000:80
 ```
